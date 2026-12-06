@@ -69,10 +69,45 @@
   }
 
   async function load() {
-    const r = await api('/bootstrap');
-    if (!r.ok) { toast('Falha ao carregar dados.', 'error'); return; }
-    state.data = r.data;
+    let ok = false;
+    try {
+      const r = await api('/bootstrap');
+      if (r.ok && r.data) { state.data = r.data; ok = true; }
+    } catch (e) { ok = false; }
+    if (!ok) {
+      // site estático no GitHub Pages / sem backend: mantém o shell visível
+      renderOffline();
+      return;
+    }
     render();
+  }
+
+  function renderOffline() {
+    try {
+      document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === state.tab));
+      const view = document.getElementById('view');
+      if (view) {
+        view.innerHTML =
+          '<div class="page-head"><div><h1>VFP</h1><p class="sub">Painel de controle de projetos &amp; portas sincronizado com o OpenCode.</p></div>' +
+          '<div class="actions"><a class="btn primary" href="https://github.com/linkportal/VFP" target="_blank" rel="noopener">GitHub</a></div></div>' +
+          '<div class="warn"><strong>Site estático no GitHub Pages.</strong> Esta página publica o app, mas o <strong>backend local</strong> ' +
+          '(<code>node server/server.js</code> / PM2 <code>vfp</code>, <code>http://localhost:3130</code>) é necessário para carregar dados, ' +
+          'pois lê/escreve o <strong>banco do OpenCode nesta máquina</strong> (<code>opencode.db</code>) e o banco próprio <code>data/vfp.db</code>. ' +
+          'Nada é enviado a servidores externos. Rode localmente ou use a versão em <code>http://localhost:3130</code>.</div>' +
+          '<div class="grid-2">' +
+          '<div class="card"><h2>Abas</h2><ul class="small">' +
+          '<li>Painel · Projetos · Portas · <strong>Sessões</strong></li>' +
+          '<li>Banco OpenCode · <strong>Projetos + Sessões</strong></li>' +
+          '<li><strong>Admin/Deploy</strong> · <strong>Admin/Backup</strong></li>' +
+          '<li>Configurações</li></ul></div>' +
+          '<div class="card"><h2>Local</h2><p class="small mono">git clone https://github.com/linkportal/VFP<br>cd VFP04<br>npm start<br>http://localhost:3130</p></div>' +
+          '</div>';
+      }
+      const status = document.getElementById('sync-status');
+      if (status) { status.textContent = 'Site estático (GitHub Pages)'; status.classList.remove('error'); }
+      const dbInfo = document.getElementById('db-info');
+      if (dbInfo) dbInfo.textContent = 'OpenCode: local (não disponível no Pages)';
+    } catch (e) { /* shell mínimo */ }
   }
 
   function date(ms) {
