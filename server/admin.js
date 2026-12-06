@@ -119,7 +119,7 @@ async function deploy(opts = {}) {
   const remoteName = opts.remote || 'origin';
   const message = String(opts.message || 'Deploy via painel Admin/Deploy').trim() || 'Deploy via painel Admin/Deploy';
   const branch = opts.branch || null;
-  const remoteUrl = opts.remoteUrl ? String(opts.remoteUrl).trim() : null;
+  const targetRemoteUrl = opts.remoteUrl ? String(opts.remoteUrl).trim() : null;
   const steps = [];
 
   if (!fs.existsSync(cwd)) throw new Error('Pasta não encontrada: ' + cwd);
@@ -142,9 +142,9 @@ async function deploy(opts = {}) {
 
   // 3) remote
   let curRemote = await remoteUrl(repo, remoteName);
-  if (remoteUrl) {
-    if (!curRemote) { const r = await git(['remote', 'add', remoteName, remoteUrl], repo); steps.push({ name: 'remote add', ok: r.ok, output: r.output }); curRemote = remoteUrl; }
-    else if (toHttpUrl(curRemote) !== toHttpUrl(remoteUrl)) { const r = await git(['remote', 'set-url', remoteName, remoteUrl], repo); steps.push({ name: 'remote set-url', ok: r.ok, output: r.output }); curRemote = remoteUrl; }
+  if (targetRemoteUrl) {
+    if (!curRemote) { const r = await git(['remote', 'add', remoteName, targetRemoteUrl], repo); steps.push({ name: 'remote add', ok: r.ok, output: r.output }); curRemote = targetRemoteUrl; }
+    else if (toHttpUrl(curRemote) !== toHttpUrl(targetRemoteUrl)) { const r = await git(['remote', 'set-url', remoteName, targetRemoteUrl], repo); steps.push({ name: 'remote set-url', ok: r.ok, output: r.output }); curRemote = targetRemoteUrl; }
   }
 
   // 4) git add -A
