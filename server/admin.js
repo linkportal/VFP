@@ -163,8 +163,22 @@ async function deploy(opts = {}) {
     steps.push({ name: 'git commit', ok: true, output: 'nada novo para commitar' });
   }
 
-  // 6) push origin HEAD (não força; push da branch atual)
-  const pushBranch = branch ? ['origin', branch] : ['origin', 'HEAD'];
+  // 6) integrar remoto antes de push (não força; não perde trabalho remoto)
+  const curBranchName = branch || (await currentBranch(repo));
+  if (curRemote) {
+    const pullTarget = remoteName + '/' + curBranchName;
+    // busca o remoto e faz merge (no-rebase); se o remoto não tiver a branch, segue
+    const fetchR = await git(['fetch', remoteName, curBranchName], repo, 300000);
+    steps.push({ name: 'git fetch', ok: fetchR.ok, output: fetchR.output });
+    if (fetchR.ok) {
+      const pullR = await git(['merge', pullTarget, '--no-rebase', '--no-edit'], repo, 300000);
+      steps.push({ name: 'git pull (merge)', ok: pullR.ok, output: pullR.output });
+      if (!pullR.ok) throw new Error('git pull/merge falhou antes do push (conflito ou história divergente). Resolva no terminal:\n' + pullR.output);
+    }
+  }
+
+  // 7) push origin HEAD (não força; push da branch atual)
+  const pushBranch = branch ? [remoteName, branch] : [remoteName, 'HEAD'];
   r = await git(['push', ...pushBranch], repo, 300000);
   steps.push({ name: 'git push', ok: r.ok, output: r.output });
   if (!r.ok) throw new Error('git push falhou: ' + r.output + '\n(Dica: rode `git push` uma vez no terminal para o Git Credential Manager guardar as credenciais.)');
