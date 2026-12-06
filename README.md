@@ -131,6 +131,42 @@ Novo item no menu lateral. **Mestre** = tabela `project` do `opencode.db`;
 - Não confundir com a aba **Projetos** (`data/vfp.db`.`projects`, inclui PM2 e
   manuais) — esta aqui é `opencode.db`.`project`.
 
+## Admin/Deploy (menu lateral)
+
+Publicar código no GitHub sem abrir terminal — mesmo padrão do projeto **Motos02**
+(`scripts/deploy-agent.cjs` + `git add -A → commit → push origin HEAD`; ver `DEPLOY.md` lá).
+O app VFP é o painel que lista todos os projetos e, como este projeto publica no GitHub,
+pode **publicar qualquer outro projeto** (seletor de pasta + remote).
+
+- **Projeto (pasta)**: este app (`VFP04`) ou qualquer projeto da lista;
+- **Repositório no GitHub (remote origin)**: padrão `https://github.com/linkportal/VFP`;
+- **Mensagem do commit**;
+- botão **Publicar no GitHub**: `git add -A` → `git commit -m` (só se houver algo novo)
+  → `git push origin HEAD` (**sem force push**); inicializa `git init` + remote se preciso;
+  `.gitignore` seguro é criado se ausente; resultado por passo;
+- `.env`, `.deploy-token*`, `node_modules`, `data/`, `backups/`, `_Bak`, segredos, logs e `*.db` ficam fora;
+- `GIT_TERMINAL_PROMPT=0`; autenticação via **Git Credential Manager** já gravado; se o push
+  falhar, rode `git push` uma vez no terminal;
+- **não faz build**; o banco do OpenCode nesta máquina não é alterado pelo deploy.
+
+## Admin/Backup (menu lateral)
+
+Backup automatizado do **código** e do **banco de dados** (tudo nesta máquina; nada abre terminal).
+
+- **Backup tudo (código + banco)** / **Backup do código (.zip)** / **Backup do banco de dados**;
+- código → `backups/code/codigo-AAAAMMDD-HHMMSS.zip` via `scripts/code-backup.ps1`
+  (PowerShell + .NET `System.IO.Compression`, sem dependências novas; padrão Motos02);
+  exclui `.git`, `node_modules`, `out`, `dist`, `_Bak`, `backups`, `data`, `.env`, `.deploy-token`,
+  logs, `*.db`, `*.tsbuildinfo`; verifica CRC de todas as entradas;
+- banco → `backups/db/*.db` com **backup online consistente do SQLite** (`VACUUM INTO`,
+  sem parar o app; `PRAGMA integrity_check` verificado):
+  - banco próprio do VFP `data/vfp.db` → `vfp-*.db`;
+  - **banco do OpenCode nesta máquina** (`opencodeDb`, padrão
+    `C:/Users/user/.local/share/opencode/opencode.db`) → `opencode-*.db`;
+- mantém os **30** backups mais recentes em cada pasta; `backups/` não vai para o Git;
+- **vínculo do banco do OpenCode permanece local** (`Configurações → Banco do OpenCode`);
+  backup não altera nem republica esse caminho.
+
 ## Aba Banco OpenCode
 
 - Lista as tabelas de `opencode.db` com a contagem de registros.
