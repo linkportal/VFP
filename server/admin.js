@@ -171,7 +171,7 @@ async function deploy(opts = {}) {
     const fetchR = await git(['fetch', remoteName, curBranchName], repo, 300000);
     steps.push({ name: 'git fetch', ok: fetchR.ok, output: fetchR.output });
     if (fetchR.ok) {
-      const pullR = await git(['merge', pullTarget, '--no-rebase', '--no-edit'], repo, 300000);
+      const pullR = await git(['merge', pullTarget, '--no-edit'], repo, 300000);
       steps.push({ name: 'git pull (merge)', ok: pullR.ok, output: pullR.output });
       if (!pullR.ok) throw new Error('git pull/merge falhou antes do push (conflito ou história divergente). Resolva no terminal:\n' + pullR.output);
     }
