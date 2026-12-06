@@ -51,9 +51,22 @@
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
+  /* Base da API. Servido pelo próprio app (localhost:3130) → same-origin '/api'.
+     Servido pelo GitHub Pages (site estático) → backend local nesta máquina
+     (window.VFP_API_BASE ou http://127.0.0.1:3130) com CORS. */
+  const API_BASE = (function () {
+    try {
+      if (window.VFP_API_BASE) return String(window.VFP_API_BASE).replace(/\/+$/, '');
+      const h = (window.location && window.location.hostname) || '';
+      const local = h === '' || h === 'localhost' || h === '127.0.0.1';
+      if (local) return ''; // same-origin
+      return 'http://127.0.0.1:3130'; // Pages/outro host → backend local nesta máquina
+    } catch (e) { return ''; }
+  })();
+
   async function api(path, options) {
     const opts = Object.assign({ headers: { 'Content-Type': 'application/json' } }, options || {});
-    const r = await fetch('/api' + path, opts);
+    const r = await fetch(API_BASE + '/api' + path, opts);
     let body = null;
     try { body = await r.json(); } catch (e) { body = null; }
     return { ok: r.ok, status: r.status, data: body };
@@ -91,7 +104,7 @@
           '<div class="page-head"><div><h1>VFP</h1><p class="sub">Painel de controle de projetos &amp; portas sincronizado com o OpenCode.</p></div>' +
           '<div class="actions"><a class="btn primary" href="https://github.com/linkportal/VFP" target="_blank" rel="noopener">GitHub</a></div></div>' +
           '<div class="warn"><strong>Site estático no GitHub Pages.</strong> Esta página publica o app, mas o <strong>backend local</strong> ' +
-          '(<code>node server/server.js</code> / PM2 <code>vfp</code>, <code>http://localhost:3130</code>) é necessário para carregar dados, ' +
+          '(<code>node server/server.js</code> / PM2 <code>vfp</code>, <code>http://localhost:3130</code>) precisa estar rodando nesta máquina; com ele ativo este site é <strong>dinâmico</strong> (CORS local). ' +
           'pois lê/escreve o <strong>banco do OpenCode nesta máquina</strong> (<code>opencode.db</code>) e o banco próprio <code>data/vfp.db</code>. ' +
           'Nada é enviado a servidores externos. Rode localmente ou use a versão em <code>http://localhost:3130</code>.</div>' +
           '<div class="grid-2">' +

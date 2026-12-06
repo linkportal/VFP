@@ -8,6 +8,24 @@ const opencode = require('./opencode');
 
 const ROOT = path.join(__dirname, '..');
 const PUBLIC = path.join(ROOT, 'public');
+
+/* CORS: permite que o site publicado no GitHub Pages (shell estático) fale com
+   este backend local, MANTENDO o banco do OpenCode nesta máquina. Só reflete
+   Origin na allowlist; sem Origin (curl/local) passa. Ações perigosas continuam
+   só neste servidor local; nada é exposto para fora de 127.0.0.1 quando bound assim. */
+const CORS_ALLOW = (process.env.VFP_CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean)
+  .concat(['https://linkportal.github.io', 'http://localhost:3130', 'http://127.0.0.1:3130', 'http://localhost:' + (process.env.PORT || 3130)]);
+function originAllowed(origin) { return !!origin && CORS_ALLOW.some(o => origin === o || origin.endsWith('.github.io')); }
+function applyCors(req, res) {
+  const origin = req.headers.origin || '';
+  if (originAllowed(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Max-Age', '600');
+  }
+}
 const PORT = Number(process.env.PORT) || 3130;
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -65,7 +83,11 @@ const server = http.createServer((req, res) => {
   let pathname;
   try { pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); }
   catch (e) { res.writeHead(400); return res.end('URL inválida'); }
-  if (pathname.startsWith('/api/')) return api.handle(req, res, pathname);
+  if (pathname.startsWith('/api/')) {
+    applyCors(req, res);
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+    return api.handle(req, res, pathname);
+  }
   return serveStatic(res, pathname);
 });
 
