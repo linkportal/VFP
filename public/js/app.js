@@ -51,16 +51,25 @@
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-  /* Base da API. Servido pelo próprio app (localhost:3130) → same-origin '/api'.
-     Servido pelo GitHub Pages (site estático) → backend local nesta máquina
-     (window.VFP_API_BASE ou http://127.0.0.1:3130) com CORS. */
+  /* Base da API.
+     - app servido PELO PRÓPRIO VFP (qualquer host: localhost / 127.0.0.1 /
+       192.168.x / nome da máquina na rede) na porta do app → same-origin;
+     - shell estático servido por OUTRO lugar (GitHub Pages / PM2 outro porta…)
+       → backend local nesta máquina `http://127.0.0.1:3130`.
+     `window.VFP_API_BASE` sobrepõe tudo. */
+  const APP_PORT = '3130'; // PORT do server/server.js (ou ajuste)
   const API_BASE = (function () {
     try {
       if (window.VFP_API_BASE) return String(window.VFP_API_BASE).replace(/\/+$/, '');
-      const h = (window.location && window.location.hostname) || '';
+      const loc = window.location || {};
+      const h = loc.hostname || '';
+      const port = loc.port || ''; // '' = 80/443
       const local = h === '' || h === 'localhost' || h === '127.0.0.1';
-      if (local) return ''; // same-origin
-      return 'http://127.0.0.1:3130'; // Pages/outro host → backend local nesta máquina
+      // servido pela própria app VFP na porta certa (LAN IP também!) → same-origin
+      if (port === APP_PORT) return '';
+      if (local && !port) return ''; // app servido na raiz local sem porta
+      // shell externo (GitHub Pages etc.) → backend local nesta máquina
+      return 'http://127.0.0.1:3130';
     } catch (e) { return ''; }
   })();
 
