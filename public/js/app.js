@@ -58,9 +58,24 @@
        → backend local nesta máquina `http://127.0.0.1:3130`.
      `window.VFP_API_BASE` sobrepõe tudo. */
   const APP_PORT = '3130'; // PORT do server/server.js (ou ajuste)
-  const API_BASE = (function () {
+  const API_BASE_STORAGE_KEY = 'vfp.apiBase';
+
+  /* Override explícito: window.VFP_API_BASE (injetado) ou localStorage 'vfp.apiBase'
+     (no GitHub Pages/celular, aponte p/ backend PÚBLICO https://... ou http na rede,
+     porque http://127.0.0.1 no celular é o próprio celular + Pages https exige backend https). */
+  function apiBaseOverride() {
+    try { if (window.VFP_API_BASE) return String(window.VFP_API_BASE).replace(/\/+$/, ''); } catch (e) { /* noop */ }
     try {
-      if (window.VFP_API_BASE) return String(window.VFP_API_BASE).replace(/\/+$/, '');
+      const v = window.localStorage ? localStorage.getItem(API_BASE_STORAGE_KEY) : '';
+      if (v) return String(v).trim().replace(/\/+$/, '');
+    } catch (e) { /* noop */ }
+    return '';
+  }
+
+  function resolveApiBase() {
+    try {
+      const override = apiBaseOverride();
+      if (override) return override;
       const loc = window.location || {};
       const h = loc.hostname || '';
       const port = loc.port || ''; // '' = 80/443
@@ -68,14 +83,15 @@
       // servido pela própria app VFP na porta certa (LAN IP também!) → same-origin
       if (port === APP_PORT) return '';
       if (local && !port) return ''; // app servido na raiz local sem porta
-      // shell externo (GitHub Pages etc.) → backend local nesta máquina
+      // shell externo (GitHub Pages etc.) → backend local/nesta máquina (ou público);
+      // NOTA: Pages https + http backend = mixed content; e 127.0.0.1 é o cliente.
       return 'http://127.0.0.1:3130';
     } catch (e) { return ''; }
-  })();
+  }
 
   async function api(path, options) {
     const opts = Object.assign({ headers: { 'Content-Type': 'application/json' } }, options || {});
-    const r = await fetch(API_BASE + '/api' + path, opts);
+    const r = await fetch(resolveApiBase() + '/api' + path, opts);
     let body = null;
     try { body = await r.json(); } catch (e) { body = null; }
     return { ok: r.ok, status: r.status, data: body };
@@ -109,26 +125,45 @@
       document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === state.tab));
       const view = document.getElementById('view');
       if (view) {
+        const tried = resolveApiBase() + '/api/bootstrap';
+        const current = apiBaseOverride();
         view.innerHTML =
           '<div class="page-head"><div><h1>VFP</h1><p class="sub">Painel de controle de projetos &amp; portas sincronizado com o OpenCode.</p></div>' +
           '<div class="actions"><a class="btn primary" href="https://github.com/linkportal/VFP" target="_blank" rel="noopener">GitHub</a></div></div>' +
-          '<div class="warn"><strong>Site estático no GitHub Pages.</strong> Esta página publica o app, mas o <strong>backend local</strong> ' +
-          '(<code>node server/server.js</code> / PM2 <code>vfp</code>, <code>http://localhost:3130</code>) precisa estar rodando nesta máquina; com ele ativo este site é <strong>dinâmico</strong> (CORS local). ' +
-          'pois lê/escreve o <strong>banco do OpenCode nesta máquina</strong> (<code>opencode.db</code>) e o banco próprio <code>data/vfp.db</code>. ' +
-          'Nada é enviado a servidores externos. Rode localmente ou use a versão em <code>http://localhost:3130</code>.</div>' +
+          '<div class="warn"><strong>Site estático / backend não respondeu.</strong> Este GitHub Pages serve o app, mas o <strong>backend</strong> ' +
+          '(<code>vfp</code> / <code>node server/server.js</code>, porta <code>3130</code>) precisa estar <strong>rodando</strong> e acessível. ' +
+          'Com o backend ativo + CORS, este site é <strong>dinâmico</strong>; lê/escreve o <strong>OpenCode nesta máquina</strong> + <code>data/vfp.db</code>.' +
+          '<p class="small mono">tentativa: ' + esc(tried) + '</p></div>' +
+
+          '<div class="card"><h2>Onde conectar</h2>' +
+          '<p class="small"><strong>No mesmo PC:</strong> <code>http://localhost:3130</code> · <strong>no celular/rede local:</strong> <code>http://192.168.15.10:3130</code> (se servido pelo app).</p>' +
+          '<p class="small"><strong>No celular por este GitHub Pages:</strong> <code>http://127.0.0.1</code> = <strong>o celular</strong>. ' +
+          'Precisa backend <strong>HTTPS público</strong> (ex.: Cloudflare Tunnel, ngrok, servidor com TLS) + CORS; ' +
+          '<strong>ou</strong> use <code>http://192.168.15.10:3130</code> se o celular estiver na mesma rede <em>e</em> mixed-content permitido; ' +
+          '<strong>ou</strong> abra <code>http://192.168.15.10:3130</code> no celular.</p></div>' +
+
+          '<div class="card"><h2>Apontar backend público (fica só no navegador)</h2>' +
+          '<div class="field full"><label>URL base do backend (sem <code>/api</code>)</label>' +
+          '<input id="vfp-api-base" placeholder="https://meu-tunel.trycloudflare.com" value="' + esc(current || '') + '"></div>' +
+          '<p class="small muted">Ex.: <code>https://xxx.trycloudflare.com</code>, <code>http://192.168.15.10:3130</code>. ' +
+          'Salva em <code>localStorage</code> deste navegador; não vai pra GitHub; servidor precisa CORS + (https público).</p>' +
+          '<div class="actions"><button class="btn primary" data-action="vfp-set-api-base">Conectar</button>' +
+          '<button class="btn" data-action="vfp-clear-api-base">Limpar / localhost</button>' +
+          '<button class="btn" data-action="vfp-retry">Tentar de novo</button></div></div>' +
+
           '<div class="grid-2">' +
           '<div class="card"><h2>Abas</h2><ul class="small">' +
           '<li>Painel · Projetos · Portas · <strong>Sessões</strong></li>' +
           '<li>Banco OpenCode · <strong>Projetos + Sessões</strong></li>' +
           '<li><strong>Admin/Deploy</strong> · <strong>Admin/Backup</strong></li>' +
           '<li>Configurações</li></ul></div>' +
-          '<div class="card"><h2>Local</h2><p class="small mono">git clone https://github.com/linkportal/VFP<br>cd VFP04<br>npm start<br>http://localhost:3130</p></div>' +
+          '<div class="card"><h2>Local</h2><p class="small mono">pm2 restart vfp<br>http://localhost:3130<br>http://192.168.15.10:3130</p></div>' +
           '</div>';
       }
       const status = document.getElementById('sync-status');
-      if (status) { status.textContent = 'Site estático (GitHub Pages)'; status.classList.remove('error'); }
+      if (status) { status.textContent = 'Backend não respondeu'; status.classList.remove('error'); }
       const dbInfo = document.getElementById('db-info');
-      if (dbInfo) dbInfo.textContent = 'OpenCode: local (não disponível no Pages)';
+      if (dbInfo) dbInfo.textContent = 'OpenCode: backend indisponível';
     } catch (e) { /* shell mínimo */ }
   }
 
@@ -1282,6 +1317,16 @@
   }
 
   const actions = {
+    'vfp-set-api-base': async () => {
+      try {
+        const inp = document.getElementById('vfp-api-base');
+        const v = inp ? inp.value.trim().replace(/\/+$/, '') : '';
+        if (v) localStorage.setItem(API_BASE_STORAGE_KEY, v); else localStorage.removeItem(API_BASE_STORAGE_KEY);
+      } catch (e) { /* noop */ }
+      await load();
+    },
+    'vfp-clear-api-base': async () => { try { localStorage.removeItem(API_BASE_STORAGE_KEY); } catch (e) { /* noop */ } await load(); },
+    'vfp-retry': async () => { await load(); },
     tab: (el) => {
       state.tab = el.dataset.tab;
       if (state.tab === 'banco' && !state.db.tables && !state.db.loading) { loadTables(); return; }

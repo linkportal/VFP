@@ -15,7 +15,18 @@ const PUBLIC = path.join(ROOT, 'public');
    só neste servidor local; nada é exposto para fora de 127.0.0.1 quando bound assim. */
 const CORS_ALLOW = (process.env.VFP_CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean)
   .concat(['https://linkportal.github.io', 'http://localhost:3130', 'http://127.0.0.1:3130', 'http://localhost:' + (process.env.PORT || 3130)]);
-function originAllowed(origin) { return !!origin && CORS_ALLOW.some(o => origin === o || origin.endsWith('.github.io')); }
+function originAllowed(origin) {
+  if (!origin) return false;
+  if (CORS_ALLOW.some(o => origin === o)) return true;
+  try {
+    const host = new URL(origin).hostname;
+    if (origin.endsWith('.github.io')) return true;
+    // túneis públicos gratuitos + Pages
+    if (host.endsWith('.trycloudflare.com') || host.endsWith('.ngrok-free.app') || host.endsWith('.ngrok.io') ||
+        host.endsWith('.loca.lt') || host.endsWith('.pinggy.io') || host.endsWith('.pinggy-free.link')) return true;
+  } catch (e) { /* noop */ }
+  return false;
+}
 function applyCors(req, res) {
   const origin = req.headers.origin || '';
   if (originAllowed(origin)) {
