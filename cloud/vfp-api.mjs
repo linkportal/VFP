@@ -17,7 +17,15 @@ const ALLOWED_ORIGINS = (process.env.VFP_CORS_ORIGINS || '').split(',').map(s =>
 
 function corsHeaders(request) {
   const origin = request.headers.get('origin') || '';
-  const ok = origin && (ALLOWED_ORIGINS.includes(origin) || origin.endsWith('.github.io'));
+  let localOrigin = false;
+  try {
+    const u = new URL(origin);
+    // teste/dev + rede local + LAN (NÃO usado pelo shell Pages; só permite CORS)
+    localOrigin = (u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '0.0.0.0' ||
+      u.hostname === '192.168.15.10' || u.hostname.startsWith('192.168.') || u.hostname.startsWith('10.') ||
+      u.hostname.startsWith('172.')) && (u.protocol === 'http:' || u.protocol === 'https:');
+  } catch (e) { /* noop */ }
+  const ok = origin && (ALLOWED_ORIGINS.includes(origin) || origin.endsWith('.github.io') || localOrigin);
   const h = {
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, X-Vfp-Token',
