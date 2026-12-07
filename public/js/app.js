@@ -51,31 +51,32 @@
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-  /* Base da API.
-     - app servido PELO PRÓPRIO VFP (qualquer host: localhost / 127.0.0.1 /
-       192.168.x / nome da máquina na rede) na porta do app → same-origin;
-     - shell estático servido por OUTRO lugar (GitHub Pages / PM2 outro porta…)
-       → backend local nesta máquina `http://127.0.0.1:3130`.
-     `window.VFP_API_BASE` sobrepõe tudo. */
-  const APP_PORT = '3130'; // PORT do server/server.js (ou ajuste)
-  const API_BASE = (function () {
-    try {
-      if (window.VFP_API_BASE) return String(window.VFP_API_BASE).replace(/\/+$/, '');
-      const loc = window.location || {};
-      const h = loc.hostname || '';
-      const port = loc.port || ''; // '' = 80/443
-      const local = h === '' || h === 'localhost' || h === '127.0.0.1';
-      // servido pela própria app VFP na porta certa (LAN IP também!) → same-origin
-      if (port === APP_PORT) return '';
-      if (local && !port) return ''; // app servido na raiz local sem porta
-      // shell externo (GitHub Pages etc.) → backend local nesta máquina
-      return 'http://127.0.0.1:3130';
-    } catch (e) { return ''; }
-  })();
+  /* Base da API — **somente backend público na Neon**.
+   Site publicado = GitHub Pages (https://linkportal.github.io/VFP/); NÃO usa
+   localhost / 127.0.0.1 / IP da máquina. App local opcional só p/ dev sobrepõe
+   `window.VFP_API_BASE`. */
+  const PUBLIC_API_BASE = "https://br-nameless-queen-besiugae-vfpapi.compute.c-9.us-east-2.aws.neon.tech"; // Neon Functions vfpapi (HTTPS público)
+  const API_BASE_STORAGE_KEY = 'vfp.apiBase';   // override (não salva no GitHub)
+  const API_TOKEN_STORAGE_KEY = 'vfp.apiToken'; // token no NAVEGADOR, não no repo
+  const API_TOKEN_HEADER = 'X-Vfp-Token';
+
+  function apiBaseOverride() {
+    try { if (window.VFP_API_BASE) return String(window.VFP_API_BASE).replace(/\/+$/, ''); } catch (e) { /* noop */ }
+    try { const v = window.localStorage ? localStorage.getItem(API_BASE_STORAGE_KEY) : ''; if (v) return String(v).trim().replace(/\/+$/, ''); } catch (e) { /* noop */ }
+    return '';
+  }
+  function resolveApiBase() { return apiBaseOverride() || PUBLIC_API_BASE; }
+  function apiToken() {
+    try { if (window.VFP_TOKEN) return String(window.VFP_TOKEN); } catch (e) { /* noop */ }
+    try { return (window.localStorage ? localStorage.getItem(API_TOKEN_STORAGE_KEY) : '') || ''; } catch (e) { return ''; }
+  }
 
   async function api(path, options) {
     const opts = Object.assign({ headers: { 'Content-Type': 'application/json' } }, options || {});
-    const r = await fetch(API_BASE + '/api' + path, opts);
+    opts.headers = Object.assign({}, opts.headers || {});
+    const tok = apiToken();
+    if (tok) opts.headers[API_TOKEN_HEADER] = tok;
+    const r = await fetch(resolveApiBase() + '/api' + path, opts);
     let body = null;
     try { body = await r.json(); } catch (e) { body = null; }
     return { ok: r.ok, status: r.status, data: body };
@@ -109,26 +110,41 @@
       document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === state.tab));
       const view = document.getElementById('view');
       if (view) {
+        const tried = resolveApiBase() + '/api/bootstrap';
+        const currentBase = apiBaseOverride();
+        const hasToken = !!apiToken();
         view.innerHTML =
           '<div class="page-head"><div><h1>VFP</h1><p class="sub">Painel de controle de projetos &amp; portas sincronizado com o OpenCode.</p></div>' +
           '<div class="actions"><a class="btn primary" href="https://github.com/linkportal/VFP" target="_blank" rel="noopener">GitHub</a></div></div>' +
-          '<div class="warn"><strong>Site estático no GitHub Pages.</strong> Esta página publica o app, mas o <strong>backend local</strong> ' +
-          '(<code>node server/server.js</code> / PM2 <code>vfp</code>, <code>http://localhost:3130</code>) precisa estar rodando nesta máquina; com ele ativo este site é <strong>dinâmico</strong> (CORS local). ' +
-          'pois lê/escreve o <strong>banco do OpenCode nesta máquina</strong> (<code>opencode.db</code>) e o banco próprio <code>data/vfp.db</code>. ' +
-          'Nada é enviado a servidores externos. Rode localmente ou use a versão em <code>http://localhost:3130</code>.</div>' +
+          '<div class="warn"><strong>Backend na Neon não respondeu.</strong> ' +
+          'O app/shell vem do <strong>GitHub Pages publicado</strong>; o banco e a API estão no backend público <strong>HTTPS da Neon</strong>. ' +
+          'Sem <code>localhost</code>, <code>127.0.0.1</code>, <code>192.168...</code>, rede local ou framework local.' +
+          '<p class="small mono">tentativa: ' + esc(tried) + '</p></div>' +
+
+          '<div class="card"><h2>Conectar backend Neon</h2>' +
+          '<div class="field full"><label>API base pública (sem <code>/api</code>)</label>' +
+          '<input id="vfp-api-base" placeholder="' + esc(PUBLIC_API_BASE) + '" value="' + esc(currentBase || '') + '"></div>' +
+          '<div class="field full"><label>Token do backend (<code>VFP_API_TOKEN</code>, só no navegador)</label>' +
+          '<input id="vfp-api-token" type="password" autocomplete="off" placeholder="' + (hasToken ? '(token salvo)' : 'x-vfp-token') + '"></div>' +
+          '<p class="small muted">Token não vai pro GitHub; salva só no <code>localStorage</code> deste navegador. ' +
+          'Base padrão: <code>' + esc(PUBLIC_API_BASE) + '</code>.</p>' +
+          '<div class="actions"><button class="btn primary" data-action="vfp-set-api-base">Conectar Neon</button>' +
+          '<button class="btn" data-action="vfp-clear-api-base">Limpar override</button>' +
+          '<button class="btn" data-action="vfp-retry">Tentar de novo</button></div></div>' +
+
           '<div class="grid-2">' +
           '<div class="card"><h2>Abas</h2><ul class="small">' +
           '<li>Painel · Projetos · Portas · <strong>Sessões</strong></li>' +
           '<li>Banco OpenCode · <strong>Projetos + Sessões</strong></li>' +
           '<li><strong>Admin/Deploy</strong> · <strong>Admin/Backup</strong></li>' +
           '<li>Configurações</li></ul></div>' +
-          '<div class="card"><h2>Local</h2><p class="small mono">git clone https://github.com/linkportal/VFP<br>cd VFP04<br>npm start<br>http://localhost:3130</p></div>' +
+          '<div class="card"><h2>Cloud</h2><p class="small mono">Neon Postgres + Neon Functions<br>' + esc(PUBLIC_API_BASE) + '<br>GitHub Pages só shell</p></div>' +
           '</div>';
       }
       const status = document.getElementById('sync-status');
-      if (status) { status.textContent = 'Site estático (GitHub Pages)'; status.classList.remove('error'); }
+      if (status) { status.textContent = 'Backend Neon não respondeu'; status.classList.remove('error'); }
       const dbInfo = document.getElementById('db-info');
-      if (dbInfo) dbInfo.textContent = 'OpenCode: local (não disponível no Pages)';
+      if (dbInfo) dbInfo.textContent = 'Neon cloud indisponível';
     } catch (e) { /* shell mínimo */ }
   }
 
@@ -156,7 +172,7 @@
     const conflicts = [...new Set(projects.filter(p => p.port).map(p => p.port))]
       .filter(port => projects.filter(p => p.port === port).length > 1);
     const recent = projects.filter(p => p.pm2_status === 'online').slice(0, 8).map(p =>
-      '<tr><td><a class="link" href="http://localhost:' + p.port + '" target="_blank">' + esc(p.name) + '</a></td>' +
+      '<tr><td><strong>' + esc(p.name) + '</strong></td>' +
       '<td>' + (p.port ? '<span class="badge blue">' + p.port + '</span>' : '<span class="muted">—</span>') + '</td>' +
       '<td>' + esc(p.pm2_name || '—') + '</td><td>' + statusBadge(p) + '</td></tr>').join('');
     return head('Painel', 'Visão consolidada dos projetos do OpenCode e das portas em uso.',
@@ -189,7 +205,7 @@
     });
     const rows = list.map(p =>
       '<tr><td><strong>' + esc(p.name) + '</strong><small>' + esc(p.directory || 'sem caminho') + '</small></td>' +
-      '<td>' + (p.port ? '<a class="link" href="http://localhost:' + p.port + '" target="_blank">' + p.port + '</a>' : '—') + '</td>' +
+      '<td>' + (p.port ? '<span class="badge blue">' + p.port + '</span>' : '—') + '</td>' +
       '<td>' + esc(p.pm2_name || '—') + '</td><td>' + statusBadge(p) + '</td>' +
       '<td>' + p.session_count + '</td><td class="small muted">' + date(p.last_activity) + '</td>' +
       '<td class="actions">' +
@@ -219,7 +235,7 @@
     const rows = ports.map(([port, ps]) =>
       '<tr><td><span class="badge ' + (ps.length > 1 ? 'red' : 'blue') + '">' + port + '</span></td>' +
       '<td>' + ps.length + '</td><td>' + ps.map(p => esc(p.name) + (p.pm2_status === 'online' ? ' <span class="badge green">online</span>' : '')).join('<br>') + '</td>' +
-      '<td><a class="link" href="http://localhost:' + port + '" target="_blank">Abrir</a></td></tr>').join('');
+      '<td><span class="muted">porta ' + port + '</span></td></tr>').join('');
     return head('Portas', 'Portas detectadas nos projetos e seus processos.',
       '<button class="btn" data-action="sync">Sincronizar</button>') +
       '<div class="card"><div class="table-scroll"><table><thead><tr><th>Porta</th><th>Projetos</th><th>Usada por</th><th></th></tr></thead><tbody>' +
@@ -1282,6 +1298,18 @@
   }
 
   const actions = {
+    'vfp-set-api-base': async () => {
+      try {
+        const base = document.getElementById('vfp-api-base');
+        const tok = document.getElementById('vfp-api-token');
+        const v = base ? base.value.trim().replace(/\/+$/, '') : '';
+        if (v && v !== PUBLIC_API_BASE) localStorage.setItem(API_BASE_STORAGE_KEY, v); else localStorage.removeItem(API_BASE_STORAGE_KEY);
+        if (tok && tok.value.trim()) localStorage.setItem(API_TOKEN_STORAGE_KEY, tok.value.trim());
+      } catch (e) { /* noop */ }
+      await load();
+    },
+    'vfp-clear-api-base': async () => { try { localStorage.removeItem(API_BASE_STORAGE_KEY); } catch (e) { /* noop */ } await load(); },
+    'vfp-retry': async () => { await load(); },
     tab: (el) => {
       state.tab = el.dataset.tab;
       if (state.tab === 'banco' && !state.db.tables && !state.db.loading) { loadTables(); return; }

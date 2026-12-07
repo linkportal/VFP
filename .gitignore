@@ -21,3 +21,4 @@ Thumbs.db
 out/
 dist/
 shell/
+.neon
