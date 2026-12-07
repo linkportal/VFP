@@ -38,17 +38,17 @@ const TYPES = {
 
 let timer = null;
 
-function runSync() {
+async function runSync() {
   try {
-    const r = opencode.sync();
+    const r = await opencode.sync();
     console.log('[VFP] sincronizado:', JSON.stringify(r));
   } catch (e) {
     console.error('[VFP] falha na sincronização:', e.message);
   }
 }
 
-function schedule() {
-  const seconds = Math.max(15, Number(db.getConfig('syncInterval', 60)) || 60);
+async function schedule() {
+  const seconds = Math.max(15, Number(await db.getConfig('syncInterval', 60)) || 60);
   if (timer) clearInterval(timer);
   timer = setInterval(runSync, seconds * 1000);
   console.log('[VFP] sincronização automática a cada ' + seconds + 's');
@@ -91,6 +91,10 @@ const server = http.createServer((req, res) => {
   return serveStatic(res, pathname);
 });
 
-runSync();
-schedule();
-server.listen(PORT, () => console.log('[VFP] disponível em http://localhost:' + PORT));
+async function start() {
+  try { await require('./db').ensureSchema(); } catch (e) { console.error('[VFP] schema:', e.message); }
+  await runSync();
+  await schedule();
+  server.listen(PORT, () => console.log('[VFP] disponível em http://localhost:' + PORT + ' (site público: https://linkportal.github.io/VFP/)'));
+}
+start();

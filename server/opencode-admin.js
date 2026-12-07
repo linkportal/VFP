@@ -10,8 +10,8 @@ const MAX_EDIT = 200000;
 const SEARCH_PREFIX = 4000;
 const HEAVY_COLUMNS = new Set(['data', 'metadata', 'summary_diffs', 'payload', 'initial_values', 'current_values']);
 
-function currentPath() {
-  const p = db.getConfig('opencodeDb');
+async function currentPath() {
+  const p = await db.getConfig('opencodeDb');
   if (!p) throw new Error('Caminho do banco do OpenCode não configurado.');
   if (!fs.existsSync(p)) throw new Error('Banco do OpenCode não encontrado: ' + p);
   return p;
@@ -21,11 +21,11 @@ function ident(name) {
   return '"' + String(name).replace(/"/g, '""') + '"';
 }
 
-function withConn(readOnly, fn) {
-  const conn = new DatabaseSync(currentPath(), { readOnly });
+async function withConn(readOnly, fn) {
+  const conn = new DatabaseSync(await currentPath(), { readOnly });
   try {
     if (!readOnly) conn.exec('PRAGMA foreign_keys = ON');
-    return fn(conn);
+    return await fn(conn);
   } finally {
     conn.close();
   }
@@ -87,8 +87,8 @@ function coerce(col, value) {
   return n;
 }
 
-function listTables() {
-  return withConn(true, conn => {
+async function listTables() {
+  return await withConn(true, conn => {
     const names = conn.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
     return names.map(r => {
       let rows = null;
@@ -98,13 +98,13 @@ function listTables() {
   });
 }
 
-function listRows(name, opts) {
+async function listRows(name, opts) {
   opts = opts || {};
   const limit = Math.min(MAX_LIMIT, Math.max(1, Number(opts.limit) || 50));
   const offset = Math.max(0, Number(opts.offset) || 0);
   const q = String(opts.q || '').trim();
   const deep = opts.deep === true || opts.deep === '1' || opts.deep === 'true';
-  return withConn(true, conn => {
+  return await withConn(true, conn => {
     assertTable(conn, name);
     const cols = columnsOf(conn, name);
     const pk = cols.filter(c => c.pk > 0).sort((a, b) => a.pk - b.pk).map(c => c.name);
@@ -164,8 +164,8 @@ function listRows(name, opts) {
   });
 }
 
-function getRow(name, key) {
-  return withConn(true, conn => {
+async function getRow(name, key) {
+  return await withConn(true, conn => {
     assertTable(conn, name);
     const cols = columnsOf(conn, name);
     const w = whereKey(cols, key);
@@ -183,8 +183,8 @@ function getRow(name, key) {
   });
 }
 
-function insertRow(name, values) {
-  return withConn(false, conn => {
+async function insertRow(name, values) {
+  return await withConn(false, conn => {
     assertTable(conn, name);
     const cols = columnsOf(conn, name);
     const fields = [];
@@ -203,8 +203,8 @@ function insertRow(name, values) {
   });
 }
 
-function updateRow(name, key, values) {
-  return withConn(false, conn => {
+async function updateRow(name, key, values) {
+  return await withConn(false, conn => {
     assertTable(conn, name);
     const cols = columnsOf(conn, name);
     const sets = [];
@@ -225,8 +225,8 @@ function updateRow(name, key, values) {
   });
 }
 
-function deleteRow(name, key) {
-  return withConn(false, conn => {
+async function deleteRow(name, key) {
+  return await withConn(false, conn => {
     assertTable(conn, name);
     const cols = columnsOf(conn, name);
     const w = whereKey(cols, key);
@@ -237,8 +237,8 @@ function deleteRow(name, key) {
 
 /* ---------- Mestre-detalhe: projetos + sessões (opencode.db) ---------- */
 
-function withTx(fn) {
-  return withConn(false, conn => {
+async function withTx(fn) {
+  return await withConn(false, conn => {
     conn.exec('BEGIN IMMEDIATE');
     try {
       const result = fn(conn);
@@ -264,8 +264,8 @@ function projectColumns(conn) {
   return conn.prepare('PRAGMA table_info(project)').all().map(c => c.name).filter(c => c !== 'id');
 }
 
-function listProjectsMs() {
-  return withConn(true, conn => {
+async function listProjectsMs() {
+  return await withConn(true, conn => {
     const projects = conn.prepare('SELECT * FROM project').all();
     const v2 = conn.prepare('SELECT project_id, COUNT(*) AS n FROM session_v2 GROUP BY project_id').all();
     const v1 = conn.prepare('SELECT project_id, COUNT(*) AS n FROM session GROUP BY project_id').all();
@@ -295,8 +295,8 @@ function listProjectsMs() {
 }
 
 
-function listSessionsMs(projectId) {
-  return withConn(true, conn => {
+async function listSessionsMs(projectId) {
+  return await withConn(true, conn => {
     const rows = conn.prepare(`SELECT id, project_id, workspace_id, parent_id, slug, directory, path, title, version,
       time_created, time_updated, time_archived, agent, model, time_suspended, time_viewed FROM session_v2
       WHERE project_id = ? ORDER BY time_updated DESC`).all(projectId);
@@ -311,8 +311,8 @@ function listSessionsMs(projectId) {
   });
 }
 
-function getProjectMs(id) {
-  return withConn(true, conn => {
+async function getProjectMs(id) {
+  return await withConn(true, conn => {
     const p = conn.prepare('SELECT * FROM project WHERE id = ?').get(id);
     if (!p) return null;
     const directories = conn.prepare('SELECT * FROM project_directory WHERE project_id = ? ORDER BY directory').all(id);
@@ -337,12 +337,12 @@ function projectName(conn, id) {
   return p ? (p.name || baseName(p.worktree)) : null;
 }
 
-function createProjectMs(values) {
+async function createProjectMs(values) {
   values = values || {};
   const worktree = normalizeDir(values.worktree);
   if (!worktree) throw new Error('Informe a pasta do projeto nesta máquina (worktree).');
   if (!fs.existsSync(worktree)) throw new Error('Pasta não encontrada nesta máquina: ' + worktree);
-  return withTx(conn => {
+  return await withTx(conn => {
     const id = values.id ? String(values.id).trim() : require('crypto').randomBytes(20).toString('hex');
     if (!id) throw new Error('Informe o id do projeto.');
     if (conn.prepare('SELECT 1 FROM project WHERE id = ?').get(id)) throw new Error('Já existe projeto com este id: ' + id);
@@ -370,9 +370,9 @@ function createProjectMs(values) {
   });
 }
 
-function updateProjectMs(id, values) {
+async function updateProjectMs(id, values) {
   values = values || {};
-  return withTx(conn => {
+  return await withTx(conn => {
     assertProject(conn, id);
     const cols = projectColumns(conn);
     const sets = [], params = [];
@@ -407,8 +407,8 @@ function updateProjectMs(id, values) {
   });
 }
 
-function duplicateProjectMs(id) {
-  return withTx(conn => {
+async function duplicateProjectMs(id) {
+  return await withTx(conn => {
     assertProject(conn, id);
     const p = conn.prepare('SELECT * FROM project WHERE id = ?').get(id);
     const newId = require('crypto').randomBytes(20).toString('hex');
@@ -443,10 +443,10 @@ function countSessions(conn, projectId) {
   return { v2, v1, both, total: v2 + v1 - both };
 }
 
-function deleteProjectMs(id, opts) {
+async function deleteProjectMs(id, opts) {
   opts = opts || {};
   const reassignTo = opts.reassignTo || null;
-  return withTx(conn => {
+  return await withTx(conn => {
     assertProject(conn, id);
     const p = conn.prepare('SELECT * FROM project WHERE id = ?').get(id);
     const counts = countSessions(conn, id);
@@ -476,9 +476,9 @@ function deleteProjectMs(id, opts) {
 }
 
 /* Move sessão de um projeto para outro com todas as precauções, em transação única. */
-function moveSessionMs(sessionId, targetProjectId, opts) {
+async function moveSessionMs(sessionId, targetProjectId, opts) {
   opts = opts || {};
-  return withTx(conn => {
+  return await withTx(conn => {
     if (!sessionId) throw new Error('Informe a sessão.');
     if (!targetProjectId) throw new Error('Informe o projeto de destino.');
     assertProject(conn, targetProjectId);
@@ -573,9 +573,9 @@ function findSession(conn, sessionId) {
 }
 
 /* Cria uma sessão nova e vazia (sem mensagens) no projeto informado. */
-function createEmptySessionMs(opts) {
+async function createEmptySessionMs(opts) {
   opts = opts || {};
-  return withTx(conn => {
+  return await withTx(conn => {
     const projectId = opts.projectId || opts.project_id;
     assertProject(conn, projectId);
     const p = conn.prepare('SELECT id, name, worktree FROM project WHERE id = ?').get(projectId);
@@ -612,9 +612,9 @@ function createEmptySessionMs(opts) {
 /* Duplica uma sessão existente: copia o registro + a conversa (session_message + session_part, ids remapeados),
    com novo id, título "(cópia)", timestamps novos e sem share/arquivamento. Tabela v1 `session` e histórico v1 NÃO são duplicados.
    Transação única; reversível apagando a nova sessão. */
-function duplicateSessionMs(sessionId, opts) {
+async function duplicateSessionMs(sessionId, opts) {
   opts = opts || {};
-  return withTx(conn => {
+  return await withTx(conn => {
     if (!sessionId) throw new Error('Informe a sessão.');
     const src = conn.prepare('SELECT * FROM session_v2 WHERE id = ?').get(sessionId);
     if (!src) throw new Error('Sessão não encontrada em session_v2: ' + sessionId);
@@ -675,8 +675,8 @@ function duplicateSessionMs(sessionId, opts) {
 }
 
 /* Deleta uma sessão (session_v2 + espelho session v1). ON DELETE CASCADE limpa session_message, session_part, message, part, todo, session_inbox, session_pending, session_share. Transação única; IRREVERSÍVEL. */
-function deleteSessionMs(sessionId) {
-  return withTx(conn => {
+async function deleteSessionMs(sessionId) {
+  return await withTx(conn => {
     if (!sessionId) throw new Error('Informe a sessão.');
     const { v2, v1, any } = findSession(conn, sessionId);
     if (!any) throw new Error('Sessão não encontrada: ' + sessionId);

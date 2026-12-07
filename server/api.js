@@ -36,18 +36,18 @@ async function handle(req, res, pathname) {
 
   if (pathname === '/api/bootstrap' && method === 'GET') {
     return json(res, 200, {
-      projects: db.listProjects(),
-      sessions: db.listSessions(300),
-      activity: db.listActivity(60),
-      config: db.allConfig(),
-      stats: db.stats()
+      projects: await db.listProjects(),
+      sessions: await db.listSessions(300),
+      activity: await db.listActivity(60),
+      config: await db.allConfig(),
+      stats: await db.stats()
     });
   }
 
   if (pathname === '/api/sync' && method === 'POST') {
     try {
-      const result = opencode.sync();
-      return json(res, 200, { ok: true, result, projects: db.listProjects(), stats: db.stats() });
+      const result = await opencode.sync();
+      return json(res, 200, { ok: true, result, projects: await db.listProjects(), stats: await db.stats() });
     } catch (e) {
       return json(res, 500, { error: e.message });
     }
@@ -55,7 +55,7 @@ async function handle(req, res, pathname) {
 
   if (pathname === '/api/opencode/tables' && method === 'GET') {
     try {
-      return json(res, 200, { tables: admin.listTables() });
+      return json(res, 200, { tables: await admin.listTables() });
     } catch (e) {
       return json(res, 500, { error: e.message });
     }
@@ -64,7 +64,7 @@ async function handle(req, res, pathname) {
   if (pathname === '/api/opencode/table' && method === 'GET') {
     const params = new URL(req.url, 'http://localhost').searchParams;
     try {
-      return json(res, 200, admin.listRows(params.get('name'), {
+      return json(res, 200, await admin.listRows(params.get('name'), {
         limit: params.get('limit'),
         offset: params.get('offset'),
         q: params.get('q'),
@@ -83,7 +83,7 @@ async function handle(req, res, pathname) {
     try { key = JSON.parse(params.get('pk') || '{}'); }
     catch (e) { return json(res, 400, { error: 'Chave inválida.' }); }
     try {
-      return json(res, 200, admin.getRow(params.get('name'), key));
+      return json(res, 200, await admin.getRow(params.get('name'), key));
     } catch (e) {
       return json(res, 400, { error: e.message });
     }
@@ -93,8 +93,8 @@ async function handle(req, res, pathname) {
     let body;
     try { body = await readBody(req); } catch (e) { return json(res, 400, { error: e.message }); }
     try {
-      const result = admin.insertRow(body.table, body.values || {});
-      db.addActivity('db.insert', String(body.table));
+      const result = await admin.insertRow(body.table, body.values || {});
+      await db.addActivity('db.insert', String(body.table));
       return json(res, 201, result);
     } catch (e) {
       return json(res, 400, { error: e.message });
@@ -105,8 +105,8 @@ async function handle(req, res, pathname) {
     let body;
     try { body = await readBody(req); } catch (e) { return json(res, 400, { error: e.message }); }
     try {
-      const result = admin.updateRow(body.table, body.pk || {}, body.values || {});
-      db.addActivity('db.update', String(body.table));
+      const result = await admin.updateRow(body.table, body.pk || {}, body.values || {});
+      await db.addActivity('db.update', String(body.table));
       return json(res, 200, result);
     } catch (e) {
       return json(res, 400, { error: e.message });
@@ -117,8 +117,8 @@ async function handle(req, res, pathname) {
     let body;
     try { body = await readBody(req); } catch (e) { return json(res, 400, { error: e.message }); }
     try {
-      const result = admin.deleteRow(body.table, body.pk || {});
-      db.addActivity('db.delete', String(body.table));
+      const result = await admin.deleteRow(body.table, body.pk || {});
+      await db.addActivity('db.delete', String(body.table));
       return json(res, 200, result);
     } catch (e) {
       return json(res, 400, { error: e.message });
@@ -128,11 +128,11 @@ async function handle(req, res, pathname) {
   const openMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/open$/);
   if (openMatch && method === 'POST') {
     const id = openMatch[1];
-    const session = db.findSession(id);
+    const session = await db.findSession(id);
     if (!session) return json(res, 404, { error: 'Sessão não encontrada. Sincronize novamente.' });
     try {
       const result = opencode.openSession(id, session.directory);
-      db.addActivity('session.open', session.title || id);
+      await db.addActivity('session.open', session.title || id);
       return json(res, 200, { ok: true, ...result });
     } catch (e) {
       return json(res, 500, { error: e.message });
@@ -142,7 +142,7 @@ async function handle(req, res, pathname) {
   /* ---- Mestre-detalhe: projetos + sessões no opencode.db ---- */
 
   if (pathname === '/api/ms/projects' && method === 'GET') {
-    try { return json(res, 200, { projects: admin.listProjectsMs() }); }
+    try { return json(res, 200, { projects: await admin.listProjectsMs() }); }
     catch (e) { return json(res, 500, { error: e.message }); }
   }
 
@@ -150,8 +150,8 @@ async function handle(req, res, pathname) {
     let body;
     try { body = await readBody(req); } catch (e) { return json(res, 400, { error: e.message }); }
     try {
-      const result = admin.createProjectMs(body);
-      db.addActivity('project.opencode.create', result.project && (result.project.name || result.id));
+      const result = await admin.createProjectMs(body);
+      await db.addActivity('project.opencode.create', result.project && (result.project.name || result.id));
       return json(res, 201, result);
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
@@ -163,15 +163,15 @@ async function handle(req, res, pathname) {
   const msDup = pathname.match(/^\/api\/ms\/projects\/([^/]+)\/duplicate$/);
   if (msDup && method === 'POST') {
     try {
-      const result = admin.duplicateProjectMs(decodeURIComponent(msDup[1]));
-      db.addActivity('project.opencode.duplicate', result.id);
+      const result = await admin.duplicateProjectMs(decodeURIComponent(msDup[1]));
+      await db.addActivity('project.opencode.duplicate', result.id);
       return json(res, 201, result);
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
 
   const msSessions = pathname.match(/^\/api\/ms\/projects\/([^/]+)\/sessions$/);
   if (msSessions && method === 'GET') {
-    try { return json(res, 200, { sessions: admin.listSessionsMs(decodeURIComponent(msSessions[1])) }); }
+    try { return json(res, 200, { sessions: await admin.listSessionsMs(decodeURIComponent(msSessions[1])) }); }
     catch (e) { return json(res, 500, { error: e.message }); }
   }
 
@@ -179,15 +179,15 @@ async function handle(req, res, pathname) {
   if (msProject) {
     const id = decodeURIComponent(msProject[1]);
     if (method === 'GET') {
-      try { return json(res, 200, { project: admin.getProjectMs(id) }); }
+      try { return json(res, 200, { project: await admin.getProjectMs(id) }); }
       catch (e) { return json(res, 500, { error: e.message }); }
     }
     if (method === 'PUT') {
       let body;
       try { body = await readBody(req); } catch (e) { return json(res, 400, { error: e.message }); }
       try {
-        const result = admin.updateProjectMs(id, body);
-        db.addActivity('project.opencode.update', result.project.name || id);
+        const result = await admin.updateProjectMs(id, body);
+        await db.addActivity('project.opencode.update', result.project.name || id);
         return json(res, 200, result);
       } catch (e) { return json(res, 400, { error: e.message }); }
     }
@@ -195,8 +195,8 @@ async function handle(req, res, pathname) {
       let body = {};
       try { body = await readBody(req); } catch (e) { /* corpo vazio */ }
       try {
-        const result = admin.deleteProjectMs(id, { reassignTo: body.reassignTo || null });
-        db.addActivity('project.opencode.delete', result.name);
+        const result = await admin.deleteProjectMs(id, { reassignTo: body.reassignTo || null });
+        await db.addActivity('project.opencode.delete', result.name);
         return json(res, 200, result);
       } catch (e) { return json(res, 400, { error: e.message }); }
     }
@@ -208,9 +208,9 @@ async function handle(req, res, pathname) {
     let body;
     try { body = await readBody(req); } catch (e) { return json(res, 400, { error: e.message }); }
     try {
-      const result = admin.createEmptySessionMs(body);
-      db.addActivity('session.create', result.id + ' @ ' + result.projectName);
-      try { opencode.sync(); } catch (e) { /* sync tratado separadamente */ }
+      const result = await admin.createEmptySessionMs(body);
+      await db.addActivity('session.create', result.id + ' @ ' + result.projectName);
+      try { await opencode.sync(); } catch (e) { /* sync tratado separadamente */ }
       return json(res, 201, result);
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
@@ -220,9 +220,9 @@ async function handle(req, res, pathname) {
     let body = {};
     try { body = await readBody(req); } catch (e) { /* corpo vazio */ }
     try {
-      const result = admin.duplicateSessionMs(decodeURIComponent(msSessDup[1]), body);
-      db.addActivity('session.duplicate', result.sourceId + ' -> ' + result.id);
-      try { opencode.sync(); } catch (e) { /* sync tratado separadamente */ }
+      const result = await admin.duplicateSessionMs(decodeURIComponent(msSessDup[1]), body);
+      await db.addActivity('session.duplicate', result.sourceId + ' -> ' + result.id);
+      try { await opencode.sync(); } catch (e) { /* sync tratado separadamente */ }
       return json(res, 201, result);
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
@@ -230,9 +230,9 @@ async function handle(req, res, pathname) {
   const msSessOne = pathname.match(/^\/api\/ms\/sessions\/([^/]+)$/);
   if (msSessOne && method === 'DELETE') {
     try {
-      const result = admin.deleteSessionMs(decodeURIComponent(msSessOne[1]));
-      db.addActivity('session.delete', result.id + ' ' + (result.title || ''));
-      try { opencode.sync(); } catch (e) { /* sync tratado separadamente */ }
+      const result = await admin.deleteSessionMs(decodeURIComponent(msSessOne[1]));
+      await db.addActivity('session.delete', result.id + ' ' + (result.title || ''));
+      try { await opencode.sync(); } catch (e) { /* sync tratado separadamente */ }
       return json(res, 200, result);
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
@@ -242,13 +242,13 @@ async function handle(req, res, pathname) {
     let body;
     try { body = await readBody(req); } catch (e) { return json(res, 400, { error: e.message }); }
     try {
-      const result = admin.moveSessionMs(decodeURIComponent(msMove[1]), body.targetProjectId, {
+      const result = await admin.moveSessionMs(decodeURIComponent(msMove[1]), body.targetProjectId, {
         directory: body.directory,
         path: body.path
       });
-      db.addActivity('session.move', result.sessionId + ' -> ' + result.target.id);
+      await db.addActivity('session.move', result.sessionId + ' -> ' + result.target.id);
       // ressincroniza o VFP para refletir a mudança
-      try { opencode.sync(); } catch (e) { /* sync tratado separadamente */ }
+      try { await opencode.sync(); } catch (e) { /* sync tratado separadamente */ }
       return json(res, 200, result);
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
@@ -262,7 +262,7 @@ async function handle(req, res, pathname) {
       status.defaultRemote = DEFAULT_DEPLOY_REMOTE;
       status.appRoot = admin2.ROOT;
       status.vfpDb = db.DB_PATH;
-      status.opencodeDb = db.getConfig('opencodeDb');
+      status.opencodeDb = await db.getConfig('opencodeDb');
       return json(res, 200, status);
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
@@ -278,7 +278,7 @@ async function handle(req, res, pathname) {
         remote: body.remote || 'origin',
         branch: body.branch || null
       });
-      db.addActivity('admin.deploy', (result.remote || '') + ' ' + (result.branch || ''));
+      await db.addActivity('admin.deploy', (result.remote || '') + ' ' + (result.branch || ''));
       return json(res, 200, result);
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
@@ -288,7 +288,7 @@ async function handle(req, res, pathname) {
       return json(res, 200, {
         ...admin2.listBackups(),
         vfpDb: db.DB_PATH,
-        opencodeDb: db.getConfig('opencodeDb'),
+        opencodeDb: await db.getConfig('opencodeDb'),
         keep: 30
       });
     } catch (e) { return json(res, 500, { error: e.message }); }
@@ -299,7 +299,7 @@ async function handle(req, res, pathname) {
     try { body = await readBody(req); } catch (e) { /* vazio */ }
     try {
       const result = await admin2.backupCode({ cwd: body.cwd || admin2.ROOT, prefix: body.prefix || 'codigo' });
-      db.addActivity('admin.backup.code', result.name);
+      await db.addActivity('admin.backup.code', result.name);
       return json(res, 201, result);
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
@@ -308,11 +308,11 @@ async function handle(req, res, pathname) {
     let body = {};
     try { body = await readBody(req); } catch (e) { /* vazio */ }
     try {
-      const result = admin2.backupDatabases({
+      const result = await admin2.backupDatabases({
         vfpDb: body.vfpDb === false ? null : (body.vfpDb || db.DB_PATH),
-        opencodeDb: body.opencodeDb === false ? null : (body.opencodeDb || db.getConfig('opencodeDb'))
+        opencodeDb: body.opencodeDb === false ? null : (body.opencodeDb || await db.getConfig('opencodeDb'))
       });
-      db.addActivity('admin.backup.database', result.backups.map(b => b.name).join(', '));
+      await db.addActivity('admin.backup.database', result.backups.map(b => b.name).join(', '));
       return json(res, 201, result);
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
@@ -322,11 +322,11 @@ async function handle(req, res, pathname) {
     try { body = await readBody(req); } catch (e) { /* vazio */ }
     try {
       const code = await admin2.backupCode({ cwd: body.cwd || admin2.ROOT, prefix: 'codigo' });
-      const database = admin2.backupDatabases({
+      const database = await admin2.backupDatabases({
         vfpDb: db.DB_PATH,
-        opencodeDb: db.getConfig('opencodeDb')
+        opencodeDb: await db.getConfig('opencodeDb')
       });
-      db.addActivity('admin.backup.all', code.name);
+      await db.addActivity('admin.backup.all', code.name);
       return json(res, 201, { ok: true, code, database });
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
@@ -350,24 +350,24 @@ async function handle(req, res, pathname) {
   if (pathname === '/api/config' && method === 'PUT') {
     let body;
     try { body = await readBody(req); } catch (e) { return json(res, 400, { error: e.message }); }
-    if (body.opencodeDb) db.setConfig('opencodeDb', String(body.opencodeDb));
-    if (body.syncInterval) db.setConfig('syncInterval', String(Math.max(15, Number(body.syncInterval) || 60)));
+    if (body.opencodeDb) await db.setConfig('opencodeDb', String(body.opencodeDb));
+    if (body.syncInterval) await db.setConfig('syncInterval', String(Math.max(15, Number(body.syncInterval) || 60)));
     onConfigChange();
-    return json(res, 200, { config: db.allConfig() });
+    return json(res, 200, { config: await db.allConfig() });
   }
 
   const match = pathname.match(/^\/api\/projects(?:\/(\d+))?$/);
   if (match) {
     const id = match[1] ? Number(match[1]) : null;
-    if (method === 'GET' && !id) return json(res, 200, { projects: db.listProjects() });
+    if (method === 'GET' && !id) return json(res, 200, { projects: await db.listProjects() });
 
     if (method === 'POST' && !id) {
       let body;
       try { body = await readBody(req); } catch (e) { return json(res, 400, { error: e.message }); }
       if (!body.name || !body.name.trim()) return json(res, 400, { error: 'Informe o nome do projeto.' });
       const key = body.key || ('manual:' + Date.now());
-      if (db.findByKey(key)) return json(res, 409, { error: 'Já existe projeto com este caminho.' });
-      const created = db.insertProject({
+      if (await db.findByKey(key)) return json(res, 409, { error: 'Já existe projeto com este caminho.' });
+      const created = await db.insertProject({
         key,
         name: body.name.trim(),
         directory: body.directory || '',
@@ -377,7 +377,7 @@ async function handle(req, res, pathname) {
         notes: body.notes || '',
         tags: body.tags || ''
       });
-      db.addActivity('project.create', created.name);
+      await db.addActivity('project.create', created.name);
       return json(res, 201, { project: created });
     }
 
@@ -387,17 +387,17 @@ async function handle(req, res, pathname) {
       const allowed = ['name', 'directory', 'port', 'status', 'notes', 'tags'];
       const patch = {};
       for (const k of allowed) if (body[k] !== undefined) patch[k] = body[k];
-      const updated = db.updateProject(id, patch);
+      const updated = await db.updateProject(id, patch);
       if (!updated) return json(res, 404, { error: 'Projeto não encontrado.' });
-      db.addActivity('project.update', updated.name);
+      await db.addActivity('project.update', updated.name);
       return json(res, 200, { project: updated });
     }
 
     if (method === 'DELETE' && id) {
-      const p = db.findProject(id);
+      const p = await db.findProject(id);
       if (!p) return json(res, 404, { error: 'Projeto não encontrado.' });
-      db.deleteProject(id);
-      db.addActivity('project.delete', p.name);
+      await db.deleteProject(id);
+      await db.addActivity('project.delete', p.name);
       return json(res, 200, { ok: true });
     }
   }
@@ -406,3 +406,5 @@ async function handle(req, res, pathname) {
 }
 
 module.exports = { handle, setSyncCallback: fn => { onConfigChange = fn; } };
+
+

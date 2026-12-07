@@ -144,8 +144,8 @@ function pm2Info() {
   return { byKey, byName, apps, available: true };
 }
 
-function sync() {
-  const config = db.allConfig();
+async function sync() {
+  const config = await db.allConfig();
   const read = readOpencode(config.opencodeDb);
   const pm2 = pm2Info();
 
@@ -161,7 +161,7 @@ function sync() {
   const counts = { projects: read.projects.length, sessions: read.sessions.length, pm2: pm2.available, pm2Apps: pm2.apps.length };
 
   for (const p of read.projects) {
-    const existing = db.findByKey(p.key);
+    const existing = await db.findByKey(p.key);
     const base = baseName(p.directory).toLowerCase();
     let runtime = pm2.byKey.get(p.key);
     if (!runtime && existing && existing.pm2_name) runtime = pm2.byName.get(String(existing.pm2_name).toLowerCase());
@@ -176,7 +176,7 @@ function sync() {
     const name = baseName(p.directory);
     const sessionCount = read.sessions.filter(s => s.project_key === p.key).length;
     if (existing) {
-      db.updateProject(existing.id, {
+      await db.updateProject(existing.id, {
         name,
         directory: p.directory,
         port,
@@ -187,7 +187,7 @@ function sync() {
         time_synced: Date.now()
       });
     } else {
-      db.insertProject({
+      await db.insertProject({
         key: p.key,
         name,
         directory: p.directory,
@@ -203,10 +203,10 @@ function sync() {
     }
   }
 
-  db.replaceSessions(read.sessions.slice(0, 500));
-  db.setConfig('lastSync', Date.now());
-  db.addActivity('sync', `${read.projects.length} projetos, ${read.sessions.length} sessões, PM2 ${pm2.available ? 'ativo' : 'indisponível'}`);
-  return { ...counts, ...db.stats() };
+  await db.replaceSessions(read.sessions.slice(0, 500));
+  await db.setConfig('lastSync', Date.now());
+  await db.addActivity('sync', `${read.projects.length} projetos, ${read.sessions.length} sessões, PM2 ${pm2.available ? 'ativo' : 'indisponível'}`);
+  return { ...counts, ...(await db.stats()) };
 }
 
 function resolveCli() {

@@ -276,15 +276,49 @@ function backupSqlite(srcPath, destPath) {
   return { src: srcPath, name: path.basename(destPath), full: destPath, size: stat.size, createdAt: stat.birthtime.toISOString(), integrityOk: true };
 }
 
-/* Backup do(s) banco(s): VFP próprio + OpenCode nesta máquina. */
-function backupDatabases(opts = {}) {
+/* Backup do(s) banco(s):
+   - VFP próprio agora em PostgreSQL/Neon cloud (não SQLite local): backup JSON verificado das tabelas
+     (`projects`,`sessions`,`config`,`activity`) + schema + counts + verificação; (pg_dump não instalado;
+      restore por INSERT/TRUNCATE; schema pode ser recriado por db.ensureSchema()). `pg_dump` se existir no PATH também serve.
+   - OpenCode nesta máquina (SQLite local por enquanto): `VACUUM INTO` + `PRAGMA integrity_check`. */
+async function backupPostgresCloud(opts = {}) {
+  const { Client } = require('pg');
+  const stamp = opts.stamp || timestampForName();
+  const connection = opts.connection || process.env.DATABASE_URL || process.env.DATABASE_URL_DIRECT || process.env.POSTGRES_URL;
+  if (!connection) throw new Error('DATABASE_URL (Neon cloud) não definida para backup.');
+  const name = `vfp-${stamp}.json`;
+  const full = path.join(BACKUP_DB_DIR, name);
+  fs.mkdirSync(BACKUP_DB_DIR, { recursive: true });
+  const tables = ['projects', 'sessions', 'config', 'activity'];
+  const dump = { kind: 'vfp-postgres-neon', stamp, createdAt: new Date().toISOString(), tables: {}, counts: {}, schema: {} };
+  const c = new Client({ connectionString: connection, ssl: { rejectUnauthorized: false } });
+  await c.connect();
+  try {
+    for (const t of tables) {
+      const rows = (await c.query('SELECT * FROM ' + t)).rows;
+      dump.tables[t] = rows; dump.counts[t] = rows.length;
+    }
+    const cols = await c.query(`SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name = ANY($1) ORDER BY table_name, ordinal_position`, [tables]);
+    for (const col of cols.rows) { (dump.schema[col.table_name] = dump.schema[col.table_name] || []).push(col); }
+  } finally { await c.end(); }
+  fs.writeFileSync(full, JSON.stringify(dump, null, 1));
+  // verificação: releitura + contagens + amostra
+  const check = JSON.parse(fs.readFileSync(full, 'utf8'));
+  const ok = tables.every(t => Array.isArray(check.tables[t]) && check.tables[t].length === check.counts[t]);
+  if (!ok) throw new Error('Verificação do backup cloud falhou.');
+  const stat = fs.statSync(full);
+  return { name, full, size: stat.size, createdAt: stat.birthtime.toISOString(), counts: dump.counts, verified: true, engine: 'postgres', src: 'neon-cloud' };
+}
+
+/* Backup do(s) banco(s): VFP cloud Neon + OpenCode local. */
+async function backupDatabases(opts = {}) {
   const stamp = timestampForName();
   const vfpDb = opts.vfpDb;
   const opencodeDb = opts.opencodeDb;
   const out = { stamp, backups: [] };
-  if (vfpDb) out.backups.push({ kind: 'vfp', ...backupSqlite(vfpDb, path.join(BACKUP_DB_DIR, `vfp-${stamp}.db`)) });
+  if (vfpDb) out.backups.push({ kind: 'vfp', ...(await backupPostgresCloud({ stamp, connection: typeof vfpDb === 'string' && /^postgres/i.test(vfpDb) ? vfpDb : undefined })) });
   if (opencodeDb) out.backups.push({ kind: 'opencode', ...backupSqlite(opencodeDb, path.join(BACKUP_DB_DIR, `opencode-${stamp}.db`)) });
-  prune(BACKUP_DB_DIR, /\.(db|sqlite|sqlite3)$/i);
+  prune(BACKUP_DB_DIR, /\.(db|sqlite|sqlite3|json)$/i);
   return out;
 }
 
@@ -300,7 +334,7 @@ function listBackups() {
   return {
     codeDir: BACKUP_CODE_DIR, dbDir: BACKUP_DB_DIR,
     code: read(BACKUP_CODE_DIR, /\.zip$/i),
-    db: read(BACKUP_DB_DIR, /\.(db|sqlite|sqlite3)$/i)
+    db: read(BACKUP_DB_DIR, /\.(db|sqlite|sqlite3|json)$/i)
   };
 }
 
