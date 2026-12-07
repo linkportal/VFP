@@ -45,6 +45,51 @@ Usar banco de dados **na nuvem**, incluindo **sistema de e-commerce** e **os out
 
 - `Supabase/` existe como projeto/marker; **não verificado** linkagem `supabase login` / `SUPABASE_ACCESS_TOKEN`. `supabase` CLI **2.109.1 instalado**. Motos02 usa backend `helloreaddy.com`, **não** `*.supabase.co`, na `.env`. 
 
+## Neon Free — provisionado + verificado (escolha do usuário; deste ponto pra frente Neon)
+
+- **CLI `neon` 9.15.0**; `neon login` OK (profile DEFAULT, org `Link`, `org-raspy-wildflower-24837020`, Free, região `aws-us-east-2`); login `linkportal`. 
+- **Skills Neon** instaladas p/ OpenCode. Conta já tinha `motos`. **18 projetos Neon totais** (17 criados grátis + `motos`; org Limita Free até 100): `vfp`, `motos`, `motos02`, `nexo`, `nexo-novo`, `realvest`, `realvest-clone`, `deskcommcrm`, `wacrm`, `odoo`, `dolibarr`, `whaticket`, `izing`, `crm`, `skywork`, `site`, `invista-top`, `wix`. Postgres **18**. 
+- **Todos testados** `CREATE TABLE _ping` + `INSERT` + `SELECT` + `DROP`; `OK`. 
+- Connection strings **pooled + direct** salvas **fora do repo** em `%TEMP%\opencode\neon-env\<app>.env`, `DATABASE_URL`, `DATABASE_URL_DIRECT`, `NEON_PROJECT_ID`. **Nada impresso; nada commitado; `.gitignore .env*`.** 
+- **Cloud db vivo grátis** conforme Neon Free verificado; **não** significa que apps já apontam pra Neon. 
+
+### Piloto verificado `VFP vfp.db` → Neon `vfp`
+- `scripts/migrate-vfp-to-neon.cjs` (não destrói local; `ON CONFLICT DO NOTHING`; backup `VACUUM INTO backups/db`; **não imprime segredos**; lote).
+- Schema cloud `projects`, `sessions`, `config`, `activity`. 
+- `projects` ids `BIGSERIAL`, `port`, PM2, `session_count`, `last_activity`, `time_*`, `notes`, `tags`, `key UNIQUE`, etc.; `sessions` id `TEXT`, `project_key`, `title`, `directory`, `time_updated`, `source`; `config`; `activity`. 
+- **Rodado** no projeto Neon `vfp` com `DATABASE_URL_DIRECT`; verificado `local` vs `cloud` contagens + amostra; backup `vfp-cloud-migrate-*.db`. 
+- **Cloud counts verificados:** `projects` 24, `sessions` 46, `config` 2, `activity` ~7415+ (`activity` é append-only + `sync` a cada 60s no local; contagem sobe no local + não re-copia automaticamente; verificação match no snapshot). 
+- **App VFP ainda roda com `node:sqlite` local `data/vfp.db`**; **não rewired**. Migração cloud = dados + schema + verificação; rewire app requer `node:sqlite`→`pg` + funções síncronas→`async`, migrações, RLS? testes.
+
+### Re-wire por app (honestidade)
+- **VFP**: `server/db.js`, `server/api.js`, `server/opencode.js`, `server/admin.js`, `server/opencode-admin.js`; `node:sqlite` síncrono; `DATABASE_URL`; transação `BEGIN IMMEDIATE`→PG `BEGIN`; `?`→`$1`; `INSERT OR IGNORE`→`ON CONFLICT`; `datetime(...)`... auditar. `sessions` cache local/reconstruído pode permanecer local. 
+- **nexo**: `node:sqlite`, schema `records`,`users`,`sessions`,`meta`; JSON em `records.data`; async rewrite. 
+- **Realvest**: `realvest.db` SQLite; inspecionar schema. 
+- **DeskcommCRM**: Supabase app; `SUPABASE_DB_URL`→Neon Postgres serve workers + `pg` + migrations só se Supabase REST/Auth/Storage não forem requeridos; full cloud db Neon NÃO substitui Supabase `@supabase-js`. 
+- **WACRM_3**: Supabase; p/ Neon precisa Supabase-compatible PostgREST + Auth + Storage ou rewrite `@supabase-js`→`pg`. 
+- **Motos02 e-commerce**: Supabase cloud já; Neon `motos02` provisionado; migração real exige `pg_dump`/`pg_restore` + Supabase→Neon + `@supabase-js`→`pg`/Data API + Auth/Storage + RLS. 
+- **Odoo-clone**: Postgres; usar `DATABASE_URL`/`DB_HOST`... + `pg_dump`. 
+- **Dolibarr**: conf. DB; mysql/postgres/sqlite; dump. 
+- **Whaticket/Izing**: `DB_*`, Redis; migração Postgres + restart + `sequelize`. 
+- **CRM/Skywork/Site/Wix/InvistaTop**: inspecionar. 
+
+### Provisionamento reprodutível
+```powershell
+npm i -g neon@latest
+neon login
+neon projects list --org-id org-raspy-wildflower-24837020
+neon projects create --name vfp --org-id org-raspy-wildflower-24837020 --region-id aws-us-east-2 --no-secrets
+neon connection-string --project-id <id> --pooled            # app; NÃO printar/logar
+neon connection-string --project-id <id>                     # migration/backup; NÃO printar/logar
+```
+**Free limits Neon** reconfirmados: 100 projetos; **1 GB/projeto + 20 GB total**; **100 CU-hours/projeto/mês**; 5 GB egress; scale-to-zero; **sem backups Free**; `VACUUM INTO` local + cloud `pg_dump` + testes. 
+
+### Free migration tools
+`scripts/migrate-vfp-to-neon.cjs`. Outros apps: `supabase db push` (Supabase→Supabase) OU `pg_dump`/`pg_restore`; SQLite→PG não `VACUUM`; converter schema + testar + FK + counts + sample; **backup antes**. 
+
+### OpenCode `opencode.db`
+- **Cloud db vivo para OpenCode NÃO é possível**; SQLite local vivo + WAL + ~9,3 GB + escrita do OpenCode; `opencodeDb` local. Snapshot→Neon/cloud só backup; restore testado; **não** `git push`.
+
 ## Backup na nuvem (seguro, sem migração viva)
 
 Caminho reversível p/ “coloca tudo na nuvem” sem quebrar apps: **backup local consistente → nuvem**; db vivo continua local.
