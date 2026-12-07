@@ -1,8 +1,9 @@
 /* Neon Functions backend for VFP (cloud-only shell on GitHub Pages).
    Adapter Node `server/api.js` (CJS, `handle(req,res,pathname)`) → web-standard `fetch`.
 
-   Auth: TODA rota `/api/*` exige `x-vfp-token` == env VFP_API_TOKEN.
-   Sem token configurado, FAIL CLOSED (não expõe db admin/opencode público).
+   Auth: rota `GET /api/bootstrap` é LEITURA pública (cloud); TODAS as mutações,
+   Admin, OpenCode/MS, sync, fs e demais `/api/*` exigem `x-vfp-token` == env VFP_API_TOKEN.
+   Sem token configurado para rotas protegidas, FAIL CLOSED.
    CORS: Origin allowlist `https://linkportal.github.io` (+ VFP_CORS_ORIGINS) + `Content-Type`,`X-Vfp-Token`.
    `/health` público.
 
@@ -58,8 +59,12 @@ export default {
 
     if (!pathname.startsWith('/api/')) return jsonResponse(404, { error: 'Rota não encontrada.' }, request);
 
-    const auth = authorized(request);
-    if (!auth.ok) return jsonResponse(auth.status, { error: auth.error }, request);
+    // Leitura inicial pública somente; produção/admin/mutações exigem X-Vfp-Token.
+    const isPublicRead = request.method === 'GET' && pathname === '/api/bootstrap';
+    if (!isPublicRead) {
+      const auth = authorized(request);
+      if (!auth.ok) return jsonResponse(auth.status, { error: auth.error }, request);
+    }
 
     const rawBody = request.method === 'GET' || request.method === 'HEAD' ? '' : await request.text();
     const reqStream = Readable.from(rawBody ? [rawBody] : []);
