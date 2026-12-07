@@ -76,10 +76,21 @@
     opts.headers = Object.assign({}, opts.headers || {});
     const tok = apiToken();
     if (tok) opts.headers[API_TOKEN_HEADER] = tok;
-    const r = await fetch(resolveApiBase() + '/api' + path, opts);
-    let body = null;
-    try { body = await r.json(); } catch (e) { body = null; }
-    return { ok: r.ok, status: r.status, data: body };
+    const url = resolveApiBase() + '/api' + path;
+    try {
+      const r = await fetch(url, opts);
+      let body = null;
+      try { body = await r.json(); } catch (e) { body = null; }
+      if (!r.ok) {
+        const err = { type: 'http', status: r.status, url, body, message: (body && body.error) || r.statusText || ('HTTP ' + r.status) };
+        try { window.__vfpApiError = err; console.error('[VFP] api http', err); } catch (e2) { /* noop */ }
+      }
+      return { ok: r.ok, status: r.status, data: body };
+    } catch (e) {
+      const err = { type: 'network', message: e.message || String(e), name: e.name || 'Error', url };
+      try { window.__vfpApiError = err; console.error('[VFP] api network', err); } catch (e2) { /* noop */ }
+      return { ok: false, status: 0, data: null };
+    }
   }
 
   function toast(message, type) {
@@ -113,13 +124,19 @@
         const tried = resolveApiBase() + '/api/bootstrap';
         const currentBase = apiBaseOverride();
         const hasToken = !!apiToken();
+        let apiErr = null;
+        try { apiErr = window.__vfpApiError || null; } catch (e) { apiErr = null; }
+        const errDetail = apiErr
+          ? ('<p class="small mono">erro: ' + esc(apiErr.type || '') + ' ' + esc(apiErr.status != null ? apiErr.status : '') + ' ' + esc(apiErr.message || '') +
+            (apiErr.body && apiErr.body.error ? ' — ' + esc(apiErr.body.error) : '') + '</p>')
+          : '';
         view.innerHTML =
           '<div class="page-head"><div><h1>VFP</h1><p class="sub">Painel de controle de projetos &amp; portas sincronizado com o OpenCode.</p></div>' +
           '<div class="actions"><a class="btn primary" href="https://github.com/linkportal/VFP" target="_blank" rel="noopener">GitHub</a></div></div>' +
           '<div class="warn"><strong>Backend na Neon não respondeu.</strong> ' +
           'O app/shell vem do <strong>GitHub Pages publicado</strong>; o banco e a API estão no backend público <strong>HTTPS da Neon</strong>. ' +
           'Sem <code>localhost</code>, <code>127.0.0.1</code>, <code>192.168...</code>, rede local ou framework local.' +
-          '<p class="small mono">tentativa: ' + esc(tried) + '</p></div>' +
+          '<p class="small mono">tentativa: ' + esc(tried) + '</p>' + errDetail + '</div>' +
 
           '<div class="card"><h2>Conectar backend Neon</h2>' +
           '<div class="field full"><label>API base pública (sem <code>/api</code>)</label>' +
@@ -130,7 +147,8 @@
           'Base padrão: <code>' + esc(PUBLIC_API_BASE) + '</code>.</p>' +
           '<div class="actions"><button class="btn primary" data-action="vfp-set-api-base">Conectar Neon</button>' +
           '<button class="btn" data-action="vfp-clear-api-base">Limpar override</button>' +
-          '<button class="btn" data-action="vfp-retry">Tentar de novo</button></div></div>' +
+          '<button class="btn" data-action="vfp-retry">Tentar de novo</button>' +
+          '<button class="btn" data-action="vfp-clear-api-base-hard">Limpar cache + recarregar</button></div></div>' +
 
           '<div class="grid-2">' +
           '<div class="card"><h2>Abas</h2><ul class="small">' +
@@ -1308,8 +1326,18 @@
       } catch (e) { /* noop */ }
       await load();
     },
-    'vfp-clear-api-base': async () => { try { localStorage.removeItem(API_BASE_STORAGE_KEY); } catch (e) { /* noop */ } await load(); },
+    'vfp-clear-api-base': async () => {
+      try { localStorage.removeItem(API_BASE_STORAGE_KEY); } catch (e) { /* noop */ }
+      try { window.__vfpApiError = null; } catch (e) { /* noop */ }
+      await load();
+    },
     'vfp-retry': async () => { await load(); },
+    'vfp-clear-api-base-hard': async () => {
+      try { localStorage.removeItem(API_BASE_STORAGE_KEY); } catch (e) { /* noop */ }
+      try { if (navigator.serviceWorker) { const regs = await navigator.serviceWorker.getRegistrations(); for (const r of regs) await r.unregister(); } } catch (e) { /* noop */ }
+      try { if (window.caches) { const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k))); } } catch (e) { /* noop */ }
+      location.reload(true);
+    },
     tab: (el) => {
       state.tab = el.dataset.tab;
       if (state.tab === 'banco' && !state.db.tables && !state.db.loading) { loadTables(); return; }
