@@ -1,4 +1,5 @@
-( aqui é do Github/VFP que veio do C:\Dados\OneDrive\Codigo\MeuCodigo\VFP\VFP04 )
+( aqui é do C:\Dados\OneDrive\Codigo\MeuCodigo\VFP\VFP04 )
+( usar sempre = https://github.com/linkportal/VFP/ )
 
 # VFP — Controle de Projetos e Portas
 
