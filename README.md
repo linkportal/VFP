@@ -1,3 +1,5 @@
+( aqui é do Github/VFP que veio do C:\Dados\OneDrive\Codigo\MeuCodigo\VFP\VFP04 )
+
 # VFP — Controle de Projetos e Portas
 
 Painel local, sem dependências npm, que centraliza os projetos criados no
